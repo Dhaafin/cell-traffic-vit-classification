@@ -44,6 +44,7 @@ python experiments/evaluate_cv_vit_tiny_scratch.py --cv_mode group
 ```
 
 ## 6. Ablation Study DayViT (Tokenization, Positional Encoding & Depth)
+Output: `outputs/ablation/<cv_mode>/ablation_results.json`, CSV, LaTeX, dan grafik.
 ```bash
 # Validasi Temporal (Stratified 5-Fold)
 python experiments/run_ablation_dayvit.py --cv_mode stratified
@@ -53,6 +54,7 @@ python experiments/run_ablation_dayvit.py --cv_mode group
 ```
 
 ## 7. Cross-Paradigm Baselines (2D-CNN, Random Forest & SVM pada Split Identik)
+Output: `outputs/baselines/<cv_mode>/baselines_results.json`, CSV, confusion matrix, dan grafik.
 ```bash
 # Validasi Temporal (Stratified 5-Fold)
 python experiments/run_baselines.py --cv_mode stratified
@@ -62,6 +64,8 @@ python experiments/run_baselines.py --cv_mode group
 ```
 
 ## 8. Interpretability (8x8 Inter-Day Attention Maps), Convergence & McNemar Test
+> Jalankan setelah `run_baselines.py --cv_mode stratified` agar uji McNemar otomatis membandingkan prediksi OOF DayViT terhadap 2D-CNN, RF, dan SVM.  
+Output: `outputs/interpretability/attention_analysis.json`, `statistical_tests.json`, dan grafik.
 ```bash
 python experiments/analyze_interpretability.py
 ```
