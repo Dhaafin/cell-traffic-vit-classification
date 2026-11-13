@@ -42,6 +42,8 @@ def build_model(
             num_layers=kwargs.get("num_layers", 3),
             mlp_ratio=kwargs.get("mlp_ratio", 2.0),
             dropout=dp,
+            token_mode=kwargs.get("token_mode", "day"),
+            use_pos_embed=kwargs.get("use_pos_embed", True),
         )
 
     elif name_clean in ["vit_tiny_pretrained", "vit_tiny_pt", "vit_tiny_lpft"]:
