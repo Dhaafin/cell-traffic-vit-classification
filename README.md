@@ -42,3 +42,26 @@ python experiments/evaluate_cv_vit_tiny_pretrained.py --cv_mode group
 # ViT-Tiny From-Scratch (Random Initialization)
 python experiments/evaluate_cv_vit_tiny_scratch.py --cv_mode group
 ```
+
+## 6. Ablation Study DayViT (Tokenization, Positional Encoding & Depth)
+```bash
+# Validasi Temporal (Stratified 5-Fold)
+python experiments/run_ablation_dayvit.py --cv_mode stratified
+
+# Validasi Spasial 19 Sektor eNodeB (Stratified Group 5-Fold)
+python experiments/run_ablation_dayvit.py --cv_mode group
+```
+
+## 7. Cross-Paradigm Baselines (2D-CNN, Random Forest & SVM pada Split Identik)
+```bash
+# Validasi Temporal (Stratified 5-Fold)
+python experiments/run_baselines.py --cv_mode stratified
+
+# Validasi Spasial 19 Sektor eNodeB (Stratified Group 5-Fold)
+python experiments/run_baselines.py --cv_mode group
+```
+
+## 8. Interpretability (8x8 Inter-Day Attention Maps), Convergence & McNemar Test
+```bash
+python experiments/analyze_interpretability.py
+```
