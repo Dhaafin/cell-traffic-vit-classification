@@ -49,13 +49,18 @@ def profile_model_efficiency(
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
     # 2. FLOPs counting via PyTorch native FlopCounterMode
+    # Temporarily disable MHA fastpath so nn.TransformerEncoder layers are traced accurately
+    prev_mha_fastpath = torch.backends.mha.get_fastpath_enabled()
     try:
+        torch.backends.mha.set_fastpath_enabled(False)
         with torch.no_grad():
             with FlopCounterMode(display=False) as flop_counter:
                 model(sample_input)
             total_flops = int(flop_counter.get_total_flops())
     except Exception:
         total_flops = 0
+    finally:
+        torch.backends.mha.set_fastpath_enabled(prev_mha_fastpath)
 
     # 3. Total Peak VRAM (Model Weights + Inference Activations) & Latency
     baseline_alloc = 0
