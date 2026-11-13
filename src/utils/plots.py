@@ -71,7 +71,7 @@ def plot_cv_boxplot(
     palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
     colors = palette[:len(names)]
 
-    box = ax.boxplot(data, patch_artist=True, labels=names, widths=0.45)
+    box = ax.boxplot(data, patch_artist=True, labels=names, widths=0.45, showfliers=False)
     for patch, color in zip(box["boxes"], colors):
         patch.set_facecolor(color)
         patch.set_alpha(0.7)
@@ -81,14 +81,14 @@ def plot_cv_boxplot(
         x_jitter = np.random.normal(idx + 1, 0.04, size=len(values))
         ax.scatter(x_jitter, values, color="black", alpha=0.8, s=30, zorder=3)
 
-    ax.set_title(title, fontsize=12, fontweight="bold", pad=12)
+    ax.set_title(title, fontsize=11, fontweight="bold", pad=12, wrap=True)
     ax.set_ylabel("Accuracy (%)", fontsize=10)
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     plt.tight_layout()
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    plt.savefig(output_path, dpi=300)
+    plt.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -112,15 +112,16 @@ def plot_leaderboard(
 
     bars = ax1.bar(x, accs, width, yerr=stds, capsize=5, color="#2b5c8f", alpha=0.85, label="5-Fold CV Acc (%)")
     ax1.set_ylabel("Accuracy (%)", fontsize=11, fontweight="bold", color="#2b5c8f")
-    ax1.set_ylim(bottom=max(0, min(accs) - 15), top=100)
+    top_bound = max(100.0, max(a + s for a, s in zip(accs, stds)) + 5.0)
+    ax1.set_ylim(bottom=max(0, min(accs) - 15), top=top_bound)
     ax1.set_xticks(x)
     ax1.set_xticklabels(names, fontsize=10, fontweight="bold")
 
-    # Add accuracy text above bars
-    for bar in bars:
+    # Add accuracy text above error bar caps
+    for bar, std in zip(bars, stds):
         h = bar.get_height()
         ax1.annotate(f"{h:.2f}%",
-                     xy=(bar.get_x() + bar.get_width() / 2, h),
+                     xy=(bar.get_x() + bar.get_width() / 2, h + std),
                      xytext=(0, 4),
                      textcoords="offset points",
                      ha="center", va="bottom", fontsize=9, fontweight="bold")
@@ -132,10 +133,10 @@ def plot_leaderboard(
     ax2.set_ylabel("Parameters (in Thousands / K)", fontsize=11, fontweight="bold", color="#d95f02")
     ax2.set_yscale("log")
 
-    plt.title(title, fontsize=12, fontweight="bold", pad=14)
+    plt.title(title, fontsize=11, fontweight="bold", pad=14, wrap=True)
     plt.tight_layout()
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    plt.savefig(output_path, dpi=300)
+    plt.savefig(output_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
