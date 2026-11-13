@@ -95,6 +95,49 @@ ABLATION_VARIANTS: List[Dict[str, Any]] = [
         "use_pos_embed": True,
         "num_layers": 6,
     },
+    {
+        "key": "day_pos_L8",
+        "name": "DayViT Deeper-8 (Day-Token, +Pos, L=8)",
+        "category": "depth",
+        "token_mode": "day",
+        "use_pos_embed": True,
+        "num_layers": 8,
+    },
+    {
+        "key": "day_pos_L12",
+        "name": "DayViT ViT-Scale (Day-Token, +Pos, L=12)",
+        "category": "depth",
+        "token_mode": "day",
+        "use_pos_embed": True,
+        "num_layers": 12,
+    },
+    {
+        "key": "day_pos_L3_ep30",
+        "name": "DayViT Short-Train (L=3, 30 Epochs)",
+        "category": "epoch",
+        "token_mode": "day",
+        "use_pos_embed": True,
+        "num_layers": 3,
+        "epochs": 30,
+    },
+    {
+        "key": "day_pos_L3_ep50",
+        "name": "DayViT Mid-Train (L=3, 50 Epochs)",
+        "category": "epoch",
+        "token_mode": "day",
+        "use_pos_embed": True,
+        "num_layers": 3,
+        "epochs": 50,
+    },
+    {
+        "key": "day_pos_L3_ep100",
+        "name": "DayViT Long-Train (L=3, 100 Epochs)",
+        "category": "epoch",
+        "token_mode": "day",
+        "use_pos_embed": True,
+        "num_layers": 3,
+        "epochs": 100,
+    },
 ]
 
 
@@ -218,6 +261,7 @@ def evaluate_variant_cv(
         "token_mode": variant["token_mode"],
         "use_pos_embed": variant["use_pos_embed"],
         "num_layers": variant["num_layers"],
+        "epochs": epochs,
     }
     return report
 
@@ -301,8 +345,15 @@ def plot_tokenization_ablation(reports_by_key: Dict[str, Dict[str, Any]], output
 
 
 def plot_depth_ablation(reports_by_key: Dict[str, Dict[str, Any]], output_path: Path, cv_folder: str) -> None:
-    """Plots dual-axis Encoder Depth (L=2,3,4,6) vs Accuracy and FLOPs/Parameters."""
-    depth_keys = [("day_pos_L2", 2), ("day_pos_L3", 3), ("day_pos_L4", 4), ("day_pos_L6", 6)]
+    """Plots dual-axis Encoder Depth (L=2,3,4,6,8,12) vs Accuracy and FLOPs/Parameters."""
+    depth_keys = [
+        ("day_pos_L2", 2),
+        ("day_pos_L3", 3),
+        ("day_pos_L4", 4),
+        ("day_pos_L6", 6),
+        ("day_pos_L8", 8),
+        ("day_pos_L12", 12),
+    ]
     layers, accs, stds, flops_k = [], [], [], []
     for k, l_num in depth_keys:
         if k in reports_by_key:
@@ -345,6 +396,47 @@ def plot_depth_ablation(reports_by_key: Dict[str, Dict[str, Any]], output_path: 
     plt.close(fig)
 
 
+def plot_epoch_ablation(reports_by_key: Dict[str, Dict[str, Any]], output_path: Path, cv_folder: str) -> None:
+    """Plots Training Horizon (30, 50, 70, 100 epochs) vs 5-Fold Accuracy and Total Experiment Time."""
+    ep_keys = [("day_pos_L3_ep30", 30), ("day_pos_L3_ep50", 50), ("day_pos_L3", 70), ("day_pos_L3_ep100", 100)]
+    ep_list, accs, stds = [], [], []
+    for k, ep_num in ep_keys:
+        if k in reports_by_key:
+            r = reports_by_key[k]
+            ep_list.append(ep_num)
+            accs.append(r["cross_validation_distribution"]["accuracy_mean"])
+            stds.append(r["cross_validation_distribution"]["accuracy_std"])
+    if not ep_list:
+        return
+
+    fig, ax = plt.subplots(figsize=(7.5, 4.6), dpi=300)
+    ax.errorbar(ep_list, accs, yerr=stds, fmt="-o", color="#2ca02c", linewidth=2.2, markersize=7, capsize=5)
+    ax.set_xlabel("Training Epochs", fontsize=11, fontweight="bold")
+    ax.set_ylabel("5-Fold CV Accuracy (%)", fontsize=11, fontweight="bold")
+    ax.set_xticks(ep_list)
+    top_bound = max(96.0, max(a + s for a, s in zip(accs, stds)) + 3.0)
+    ax.set_ylim(bottom=max(75.0, min(a - s for a, s in zip(accs, stds)) - 3.0), top=top_bound)
+    ax.grid(True, linestyle="--", alpha=0.5)
+
+    for ep_num, acc, std in zip(ep_list, accs, stds):
+        ax.annotate(
+            f"{acc:.2f}%",
+            xy=(ep_num, acc + std),
+            xytext=(0, 5),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+            fontweight="bold",
+        )
+
+    plt.title(f"DayViT Training Epoch Sensitivity ({cv_folder.capitalize()} 5-Fold CV)", fontsize=11, fontweight="bold", pad=12, wrap=True)
+    plt.tight_layout()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
 def run_ablation_suite(
     cv_mode: str = "stratified",
     epochs: int = 70,
@@ -373,8 +465,14 @@ def run_ablation_suite(
     reports_by_key: Dict[str, Dict[str, Any]] = {}
 
     existing_baseline_path = ROOT_DIR / "outputs" / cv_folder / "dayvit" / "benchmark_results.json"
+    existing_ablation_path = out_dir / "ablation_results.json"
+    cached_variants: Dict[str, Dict[str, Any]] = {}
+    if reuse_baseline and existing_ablation_path.exists():
+        prev_data = json.loads(existing_ablation_path.read_text(encoding="utf-8"))
+        cached_variants = prev_data.get("individual_variant_detailed_reports", {})
 
     for variant in ABLATION_VARIANTS:
+        var_epochs = int(variant.get("epochs", epochs))
         if variant["key"] == "day_pos_L3" and reuse_baseline and existing_baseline_path.exists():
             print(f"\n[Reuse Baseline] Loading verified L=3 DayViT baseline from: {existing_baseline_path}")
             rep = json.loads(existing_baseline_path.read_text(encoding="utf-8"))
@@ -387,7 +485,12 @@ def run_ablation_suite(
                 "token_mode": variant["token_mode"],
                 "use_pos_embed": variant["use_pos_embed"],
                 "num_layers": variant["num_layers"],
+                "epochs": var_epochs,
             }
+        elif reuse_baseline and variant["key"] in cached_variants:
+            print(f"\n[Reuse Cached] Loading completed ablation variant '{variant['key']}' from previous JSON.")
+            rep = cached_variants[variant["key"]]
+            rep.setdefault("ablation_config", {})["epochs"] = var_epochs
         else:
             rep = evaluate_variant_cv(
                 variant=variant,
@@ -396,7 +499,7 @@ def run_ablation_suite(
                 groups=groups,
                 unique_groups=unique_groups,
                 cv_mode=cv_mode,
-                epochs=epochs,
+                epochs=var_epochs,
                 batch_size=batch_size,
                 lr=lr,
                 weight_decay=weight_decay,
@@ -445,6 +548,7 @@ def run_ablation_suite(
 
     plot_tokenization_ablation(reports_by_key, out_dir / "01_ablation_tokenization.png", cv_folder)
     plot_depth_ablation(reports_by_key, out_dir / "02_ablation_depth_curve.png", cv_folder)
+    plot_epoch_ablation(reports_by_key, out_dir / "03_ablation_epoch_curve.png", cv_folder)
 
     print("\n" + "=" * 85)
     print(f"  ABLATION SUMMARY [{cv_folder.upper()}]")
