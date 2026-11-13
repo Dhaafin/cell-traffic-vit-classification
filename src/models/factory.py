@@ -9,6 +9,7 @@ from typing import Optional, Dict, Any
 import torch.nn as nn
 from .day_vit import DayViT
 from .vit_tiny import ViTTiny
+from .cnn_baseline import Compact2DCNN
 
 
 def count_parameters(model: nn.Module) -> int:
@@ -56,6 +57,10 @@ def build_model(
         is_pt = pretrained if "pretrained" in kwargs else False
         return ViTTiny(num_classes=num_classes, pretrained=is_pt, dropout=dp)
 
+    elif name_clean in ["cnn_2d", "compact_cnn", "cnn"]:
+        dp = dropout if dropout is not None else 0.05
+        return Compact2DCNN(num_classes=num_classes, dropout=dp)
+
     else:
-        valid_models = ["dayvit", "vit_tiny_pretrained", "vit_tiny_scratch"]
+        valid_models = ["dayvit", "vit_tiny_pretrained", "vit_tiny_scratch", "cnn_2d"]
         raise ValueError(f"Unknown model name: '{name}'. Supported architectures: {valid_models}")
