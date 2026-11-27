@@ -55,7 +55,8 @@ desktop.ini
 # Dataset and Academic Documents
 data/
 docs/
-assets/
+assets/*
+!assets/dayvit_experimental_pipeline.png
 outputs/
 *.xlsx
 *.pptx
