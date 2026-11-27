@@ -14,7 +14,7 @@ import time
 import json
 import argparse
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import numpy as np
 import pandas as pd
 import pywt
@@ -391,77 +391,104 @@ def run_baselines_suite(
     lr: float = 5e-4,
     weight_decay: float = 1e-2,
     seed_base: int = 42,
+    models: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     cv_folder = "group" if cv_mode in ["group", "group_kfold"] else "stratified"
     out_dir = ROOT_DIR / "outputs" / "baselines" / cv_folder
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    selected = {"cnn_2d", "rf", "svm"} if (not models or "all" in models) else set(models)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     mode_title = format_cv_mode_name(cv_mode)
 
     print("=" * 80)
-    print(f"  CROSS-PARADIGM BASELINES SUITE | Mode: {mode_title}")
+    print(f"  CROSS-PARADIGM BASELINES SUITE | Mode: {mode_title} | Models: {sorted(selected)}")
     print("=" * 80)
 
     X_raw, y_raw, id_list = load_raw_traffic_matrices()
     groups = extract_cell_groups(id_list) if cv_folder == "group" else None
     unique_groups = len(set(groups)) if groups is not None else None
 
+    json_path = out_dir / "baselines_results.json"
+    existing_by_name: Dict[str, Dict[str, Any]] = {}
+    if json_path.exists():
+        prev = json.loads(json_path.read_text(encoding="utf-8"))
+        existing_by_name = prev.get("individual_model_detailed_reports", {})
+
     # 1. Load verified DayViT (Ours) report for direct comparison
-    reports: List[Dict[str, Any]] = []
+    new_reports: Dict[str, Dict[str, Any]] = {}
     dayvit_path = ROOT_DIR / "outputs" / cv_folder / "dayvit" / "benchmark_results.json"
     if dayvit_path.exists():
         rep_dayvit = json.loads(dayvit_path.read_text(encoding="utf-8"))
-        reports.append(rep_dayvit)
+        new_reports[rep_dayvit["model_name"]] = rep_dayvit
 
-    # 2. Evaluate Parameter-Matched Compact 2D-CNN
-    rep_cnn = evaluate_cnn_cv(
-        X_raw=X_raw,
-        y_raw=y_raw,
-        groups=groups,
-        unique_groups=unique_groups,
-        cv_mode=cv_mode,
-        epochs=epochs,
-        batch_size=batch_size,
-        lr=lr,
-        weight_decay=weight_decay,
-        seed_base=seed_base,
-        device=device,
-        out_dir=out_dir,
-    )
-    reports.append(rep_cnn)
+    # 2. Evaluate Parameter-Matched Compact 2D-CNN (if selected)
+    if "cnn_2d" in selected:
+        rep_cnn = evaluate_cnn_cv(
+            X_raw=X_raw,
+            y_raw=y_raw,
+            groups=groups,
+            unique_groups=unique_groups,
+            cv_mode=cv_mode,
+            epochs=epochs,
+            batch_size=batch_size,
+            lr=lr,
+            weight_decay=weight_decay,
+            seed_base=seed_base,
+            device=device,
+            out_dir=out_dir,
+        )
+        new_reports[rep_cnn["model_name"]] = rep_cnn
 
-    # 3. Extract 9 Handcrafted Features (2D-DWT Haar + Stats) and evaluate RF & SVM
-    X_feat = extract_9_dwt_stat_features(X_raw)
-    rep_rf = evaluate_classical_ml_cv(
-        model_name="Random Forest (Haar DWT + Stats)",
-        model_key="rf",
-        X_feat=X_feat,
-        y_raw=y_raw,
-        groups=groups,
-        unique_groups=unique_groups,
-        cv_mode=cv_mode,
-        seed_base=seed_base,
-        out_dir=out_dir,
-    )
-    reports.append(rep_rf)
+    # 3. Extract 9 Handcrafted Features (2D-DWT Haar + Stats) and evaluate RF & SVM (if selected)
+    if "rf" in selected or "svm" in selected:
+        X_feat = extract_9_dwt_stat_features(X_raw)
+        if "rf" in selected:
+            rep_rf = evaluate_classical_ml_cv(
+                model_name="Random Forest (Haar DWT + Stats)",
+                model_key="rf",
+                X_feat=X_feat,
+                y_raw=y_raw,
+                groups=groups,
+                unique_groups=unique_groups,
+                cv_mode=cv_mode,
+                seed_base=seed_base,
+                out_dir=out_dir,
+            )
+            new_reports[rep_rf["model_name"]] = rep_rf
 
-    rep_svm = evaluate_classical_ml_cv(
-        model_name="SVM RBF (Haar DWT + Stats)",
-        model_key="svm",
-        X_feat=X_feat,
-        y_raw=y_raw,
-        groups=groups,
-        unique_groups=unique_groups,
-        cv_mode=cv_mode,
-        seed_base=seed_base,
-        out_dir=out_dir,
-    )
-    reports.append(rep_svm)
+        if "svm" in selected:
+            rep_svm = evaluate_classical_ml_cv(
+                model_name="SVM RBF (Haar DWT + Stats)",
+                model_key="svm",
+                X_feat=X_feat,
+                y_raw=y_raw,
+                groups=groups,
+                unique_groups=unique_groups,
+                cv_mode=cv_mode,
+                seed_base=seed_base,
+                out_dir=out_dir,
+            )
+            new_reports[rep_svm["model_name"]] = rep_svm
+
+    # Merge existing reports (for models not re-run) in deterministic canonical order
+    merged_map = {**existing_by_name, **new_reports}
+    canonical_order = [
+        "DayViT (Ours)",
+        "Compact 2D-CNN (Native 7x24)",
+        "Random Forest (Haar DWT + Stats)",
+        "SVM RBF (Haar DWT + Stats)",
+    ]
+    reports: List[Dict[str, Any]] = [
+        merged_map[name] for name in canonical_order if name in merged_map
+    ]
+    for name, rep in merged_map.items():
+        if name not in canonical_order:
+            reports.append(rep)
 
     # Paired t-tests against DayViT
     stat_sig = {}
-    if dayvit_path.exists():
+    if dayvit_path.exists() and reports:
         dv_accs = [f["accuracy"] * 100 for f in reports[0]["cross_validation_distribution"]["per_fold"]]
         for r in reports[1:]:
             b_accs = [f["accuracy"] * 100 for f in r["cross_validation_distribution"]["per_fold"]]
@@ -482,7 +509,6 @@ def run_baselines_suite(
         "individual_model_detailed_reports": {r["model_name"]: r for r in reports},
     }
 
-    json_path = out_dir / "baselines_results.json"
     json_path.write_text(json.dumps(master_baselines, indent=2), encoding="utf-8")
 
     df_summary = pd.DataFrame([r["summary_card"] for r in reports])
@@ -505,6 +531,13 @@ if __name__ == "__main__":
     parser.add_argument("--epochs", type=int, default=70)
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--models",
+        nargs="+",
+        default=["all"],
+        choices=["all", "cnn_2d", "rf", "svm"],
+        help="Subset model baseline yang akan dijalankan (contoh: --models rf svm)",
+    )
     args = parser.parse_args()
 
     run_baselines_suite(
@@ -512,4 +545,5 @@ if __name__ == "__main__":
         epochs=args.epochs,
         batch_size=args.batch_size,
         seed_base=args.seed,
+        models=args.models,
     )
